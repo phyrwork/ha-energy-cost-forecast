@@ -17,8 +17,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_COSTS,
-    ATTR_LATEST_FINISH,
-    ATTR_LATEST_START,
     ATTR_PROFILE,
     ATTR_PROFILE_ERROR,
     ATTR_PROFILE_INPUT,
@@ -27,7 +25,7 @@ from .const import (
     CONF_EXPORT_POWER_SENSOR,
     CONF_EXPORT_RATE_SENSOR,
     CONF_IMPORT_RATE_SENSOR,
-    CONF_PROFILE_SENSOR,
+    CONF_POWER_PROFILE_ENTITY,
     DOMAIN,
 )
 from .coordinator import EnergyCostForecastCoordinator
@@ -35,7 +33,12 @@ from .coordinator import EnergyCostForecastCoordinator
 
 SENSORS = [
     SensorEntityDescription(key="now", name="Start Now Cost", has_entity_name=True),
-    SensorEntityDescription(key="later", name="Start Later Costs", has_entity_name=True),
+    SensorEntityDescription(
+        key="later",
+        name="Start Later Costs",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        has_entity_name=True,
+    ),
     SensorEntityDescription(
         key="min_time",
         name="Next Lowest Start Cost Time",
@@ -86,7 +89,7 @@ async def async_setup_entry(
         entry.data.get(CONF_IMPORT_RATE_SENSOR),
         entry.data.get(CONF_EXPORT_RATE_SENSOR),
         entry.data.get(CONF_EXPORT_POWER_SENSOR),
-        entry.data.get(CONF_PROFILE_SENSOR),
+        entry.data.get(CONF_POWER_PROFILE_ENTITY),
     ]
     watch_entities = [entity_id for entity_id in watch_entities if entity_id]
 
@@ -133,7 +136,8 @@ class EnergyCostForecastSensor(
         data = self.coordinator.data
         key = self.entity_description.key
         if key == "later":
-            return data.get("start_now_time")
+            start_now = data.get("start_now_time")
+            return dt_util.parse_datetime(start_now) if start_now else None
         if key == "min_time":
             best = data.get("min_time")
             start = best.get("start") if best else None
@@ -152,8 +156,6 @@ class EnergyCostForecastSensor(
             ATTR_PROFILE_INPUT: data.get(ATTR_PROFILE_INPUT),
             ATTR_PROFILE_SOURCE: data.get(ATTR_PROFILE_SOURCE),
             ATTR_PROFILE_ERROR: data.get(ATTR_PROFILE_ERROR),
-            ATTR_LATEST_START: data.get(ATTR_LATEST_START),
-            ATTR_LATEST_FINISH: data.get(ATTR_LATEST_FINISH),
         }
         key = self.entity_description.key
         if key == "now":
@@ -163,14 +165,6 @@ class EnergyCostForecastSensor(
             costs = data.get("later", [])
             attrs[ATTR_COSTS] = costs
             attrs["cost_unit"] = data.get("cost_unit")
-            attrs["rates"] = [
-                {
-                    "start": item.get("start"),
-                    "end": item.get("finish"),
-                    "value_inc_vat": item.get("cost"),
-                }
-                for item in costs
-            ]
             if costs:
                 values = [item.get("cost") for item in costs if item.get("cost") is not None]
                 if values:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
@@ -85,19 +85,19 @@ def _parse_profile_list(raw: object) -> list[ProfileSegment] | None:
 async def load_profile(
     hass: HomeAssistant,
     profile_input: object | None,
-    profile_file: str | None,
-    profile_sensor: str | None,
+    power_profile_file: str | None,
+    profile_entity: str | None,
 ) -> tuple[list[ProfileSegment] | None, str | None, str | None]:
-    if profile_sensor:
-        sensor_state = hass.states.get(profile_sensor)
+    if profile_entity:
+        sensor_state = hass.states.get(profile_entity)
         if not sensor_state or sensor_state.state in {"unknown", "unavailable", ""}:
-            return None, None, "missing_profile_sensor"
+            return None, None, "missing_profile_entity"
         profile_input = sensor_state.state
 
-    if profile_file:
-        path = Path(profile_file).expanduser()
+    if power_profile_file:
+        path = Path(power_profile_file).expanduser()
         if not path.exists():
-            return None, profile_file, "missing_profile_file"
+            return None, power_profile_file, "missing_profile_file"
 
         def _read_file() -> str:
             return path.read_text(encoding="utf-8")
@@ -105,10 +105,10 @@ async def load_profile(
         try:
             content = await hass.async_add_executor_job(_read_file)
         except Exception:
-            return None, profile_file, "profile_file_error"
+            return None, power_profile_file, "profile_file_error"
         raw = yaml.safe_load(content)
         segments = _parse_profile_list(raw)
-        return segments, profile_file, None if segments else "invalid_profile"
+        return segments, power_profile_file, None if segments else "invalid_profile"
 
     if profile_input is None or profile_input == "":
         return None, None, "missing_profile"
@@ -242,43 +242,6 @@ def profile_duration(profile_segments: Iterable[ProfileSegment]) -> timedelta:
     for segment in profile_segments:
         total += segment.duration
     return total
-
-
-def normalize_time(value: object) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, time):
-        return value.strftime("%H:%M:%S")
-    text = str(value).strip()
-    if not text:
-        return None
-    parts = text.split(":")
-    if len(parts) == 2:
-        parts.append("00")
-    if len(parts) != 3:
-        return None
-    try:
-        hour = int(parts[0])
-        minute = int(parts[1])
-        second = int(parts[2])
-    except Exception:
-        return None
-    if hour < 0 or hour > 23 or minute < 0 or minute > 59 or second < 0 or second > 59:
-        return None
-    return f"{hour:02d}:{minute:02d}:{second:02d}"
-
-
-def next_time(now_local: datetime, time_text: str) -> datetime:
-    hour_s, minute_s, second_s = time_text.split(":")
-    target = now_local.replace(
-        hour=int(hour_s),
-        minute=int(minute_s),
-        second=int(second_s),
-        microsecond=0,
-    )
-    if target <= now_local:
-        target += timedelta(days=1)
-    return target
 
 
 def candidate_starts(

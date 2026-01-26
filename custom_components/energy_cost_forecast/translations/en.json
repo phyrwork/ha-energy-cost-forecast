@@ -9,17 +9,15 @@
           "export_rate_sensor": "Export rate entity (optional)",
           "export_power_sensor": "Export power entity (optional)",
           "power_profile": "Appliance power profile (JSON/YAML list)",
-          "profile_file": "Profile file path (optional)",
-          "power_profile_sensor": "Profile sensor entity (optional)",
-          "max_cost_percentile": "Target percentile (0-100)",
+          "power_profile_file": "Profile file path (optional)",
+          "power_profile_entity": "Profile entity (optional)",
+          "target_percentile": "Target percentile (0-100)",
           "start_step_mode": "Start step mode",
           "start_step_minutes": "Start step minutes",
-          "start_by": "Start by (optional)"
+          "update_interval_minutes": "Update interval minutes (0 disables)"
         }
       }
     },
-    "error": {
-      "invalid_time": "Time must be in HH:MM or HH:MM:SS"
-    }
+    "error": {}
   }
 }

@@ -9,18 +9,16 @@ from .const import (
     CONF_EXPORT_POWER_SENSOR,
     CONF_EXPORT_RATE_SENSOR,
     CONF_IMPORT_RATE_SENSOR,
-    CONF_MAX_COST_PERCENTILE,
     CONF_NAME,
     CONF_PROFILE,
-    CONF_PROFILE_FILE,
-    CONF_PROFILE_SENSOR,
+    CONF_POWER_PROFILE_FILE,
+    CONF_POWER_PROFILE_ENTITY,
     CONF_START_STEP_MODE,
     CONF_START_STEP_MINUTES,
-    CONF_START_BY,
-    DATA_MAX_COST_PERCENTILE,
+    CONF_TARGET_PERCENTILE,
+    CONF_UPDATE_INTERVAL_MINUTES,
     DATA_START_STEP_MODE,
     DATA_START_STEP_MINUTES,
-    DEFAULT_MAX_COST_PERCENTILE,
     DEFAULT_START_MODE,
     DEFAULT_START_STEP_MINUTES,
     DOMAIN,
@@ -28,9 +26,10 @@ from .const import (
     START_MODE_KEY_TO_LABEL,
     START_MODE_LABEL_TO_KEY,
     START_MODE_OPTIONS,
+    DATA_TARGET_PERCENTILE,
+    DEFAULT_TARGET_PERCENTILE,
 )
 from .coordinator import EnergyCostForecastCoordinator
-from .helpers import normalize_time
 
 
 CONFIG_SCHEMA = vol.Schema(
@@ -41,16 +40,25 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Schema(
                     {
                         vol.Required(CONF_NAME): cv.string,
-                        vol.Required(CONF_IMPORT_RATE_SENSOR): cv.string,
-                        vol.Optional(CONF_EXPORT_RATE_SENSOR): cv.string,
-                        vol.Optional(CONF_EXPORT_POWER_SENSOR): cv.string,
+                        vol.Required(CONF_IMPORT_RATE_SENSOR): cv.entity_id,
+                        vol.Optional(CONF_EXPORT_RATE_SENSOR): cv.entity_id,
+                        vol.Optional(CONF_EXPORT_POWER_SENSOR): cv.entity_id,
                         vol.Optional(CONF_PROFILE): vol.Any(cv.string, list),
-                        vol.Optional(CONF_PROFILE_FILE): cv.string,
-                        vol.Optional(CONF_PROFILE_SENSOR): cv.string,
-                        vol.Optional(CONF_MAX_COST_PERCENTILE): vol.Coerce(float),
+                        vol.Optional(CONF_POWER_PROFILE_FILE): cv.string,
+                        vol.Optional(CONF_POWER_PROFILE_ENTITY): cv.entity_id,
+                        vol.Optional(CONF_TARGET_PERCENTILE): vol.All(
+                            vol.Coerce(float),
+                            vol.Range(min=0, max=100),
+                        ),
                         vol.Optional(CONF_START_STEP_MODE): cv.string,
-                        vol.Optional(CONF_START_STEP_MINUTES): vol.Coerce(int),
-                        vol.Optional(CONF_START_BY): cv.string,
+                        vol.Optional(CONF_START_STEP_MINUTES): vol.All(
+                            vol.Coerce(int),
+                            vol.Range(min=0, max=1440),
+                        ),
+                        vol.Optional(CONF_UPDATE_INTERVAL_MINUTES): vol.All(
+                            vol.Coerce(int),
+                            vol.Range(min=0, max=1440),
+                        ),
                     }
                 )
             ],
@@ -73,8 +81,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     for item in entries:
         data = dict(item)
-        start_by = normalize_time(data.get(CONF_START_BY))
-        data[CONF_START_BY] = start_by
         if "start_mode" in data and CONF_START_STEP_MODE not in data:
             data[CONF_START_STEP_MODE] = data["start_mode"]
 
@@ -88,12 +94,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 CONF_EXPORT_RATE_SENSOR,
                 CONF_EXPORT_POWER_SENSOR,
                 CONF_PROFILE,
-                CONF_PROFILE_FILE,
-                CONF_PROFILE_SENSOR,
-                CONF_MAX_COST_PERCENTILE,
+                CONF_POWER_PROFILE_FILE,
+                CONF_POWER_PROFILE_ENTITY,
+                CONF_TARGET_PERCENTILE,
                 CONF_START_STEP_MINUTES,
                 CONF_START_STEP_MODE,
-                CONF_START_BY,
+                CONF_UPDATE_INTERVAL_MINUTES,
             ):
                 if key in data:
                     merged[key] = data[key]
@@ -123,8 +129,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         start_mode = DEFAULT_START_MODE
     hass.data[DOMAIN][entry.entry_id] = {
         "coordinator": coordinator,
-        DATA_MAX_COST_PERCENTILE: float(
-            entry.data.get(CONF_MAX_COST_PERCENTILE, DEFAULT_MAX_COST_PERCENTILE)
+        DATA_TARGET_PERCENTILE: float(
+            entry.data.get(CONF_TARGET_PERCENTILE, DEFAULT_TARGET_PERCENTILE)
         ),
         DATA_START_STEP_MINUTES: int(
             entry.data.get(CONF_START_STEP_MINUTES, DEFAULT_START_STEP_MINUTES)

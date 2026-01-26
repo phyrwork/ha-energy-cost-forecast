@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -10,8 +11,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_COSTS,
-    ATTR_LATEST_FINISH,
-    ATTR_LATEST_START,
     ATTR_PROFILE,
     ATTR_PROFILE_ERROR,
     ATTR_PROFILE_INPUT,
@@ -21,17 +20,18 @@ from .const import (
     CONF_EXPORT_RATE_SENSOR,
     CONF_IMPORT_RATE_SENSOR,
     CONF_PROFILE,
-    CONF_PROFILE_FILE,
-    CONF_PROFILE_SENSOR,
-    CONF_START_BY,
+    CONF_POWER_PROFILE_FILE,
+    CONF_POWER_PROFILE_ENTITY,
+    CONF_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
-    DATA_MAX_COST_PERCENTILE,
     DATA_START_STEP_MODE,
     DATA_START_STEP_MINUTES,
-    DEFAULT_MAX_COST_PERCENTILE,
     DEFAULT_START_MODE,
     DEFAULT_START_STEP_MINUTES,
+    DEFAULT_UPDATE_INTERVAL_MINUTES,
     START_MODE_FIXED_INTERVAL_LABEL,
+    DATA_TARGET_PERCENTILE,
+    DEFAULT_TARGET_PERCENTILE,
 )
 from .helpers import (
     RateWindow,
@@ -46,7 +46,18 @@ from .helpers import (
 
 class EnergyCostForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        super().__init__(hass, logger=logging.getLogger(__name__), name="energy_cost_forecast")
+        update_minutes = entry.data.get(
+            CONF_UPDATE_INTERVAL_MINUTES, DEFAULT_UPDATE_INTERVAL_MINUTES
+        )
+        update_interval = None
+        if update_minutes:
+            update_interval = timedelta(minutes=update_minutes)
+        super().__init__(
+            hass,
+            logger=logging.getLogger(__name__),
+            name="energy_cost_forecast",
+            update_interval=update_interval,
+        )
         self.entry = entry
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -83,20 +94,20 @@ class EnergyCostForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         profile_segments, profile_input, profile_error = await load_profile(
             self.hass,
             self.entry.data.get(CONF_PROFILE),
-            self.entry.data.get(CONF_PROFILE_FILE),
-            self.entry.data.get(CONF_PROFILE_SENSOR),
+            self.entry.data.get(CONF_POWER_PROFILE_FILE),
+            self.entry.data.get(CONF_POWER_PROFILE_ENTITY),
         )
         profile_source = None
-        if self.entry.data.get(CONF_PROFILE_SENSOR):
+        if self.entry.data.get(CONF_POWER_PROFILE_ENTITY):
             profile_source = "sensor"
-        elif self.entry.data.get(CONF_PROFILE_FILE):
+        elif self.entry.data.get(CONF_POWER_PROFILE_FILE):
             profile_source = "file"
         elif self.entry.data.get(CONF_PROFILE):
             profile_source = "inline"
 
         entry_data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
-        max_cost_percentile = float(
-            entry_data.get(DATA_MAX_COST_PERCENTILE, DEFAULT_MAX_COST_PERCENTILE)
+        target_percentile = float(
+            entry_data.get(DATA_TARGET_PERCENTILE, DEFAULT_TARGET_PERCENTILE)
         )
         start_step_minutes = int(
             entry_data.get(DATA_START_STEP_MINUTES, DEFAULT_START_STEP_MINUTES)
@@ -125,20 +136,15 @@ class EnergyCostForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ATTR_PROFILE_INPUT: profile_input,
                 ATTR_PROFILE_SOURCE: profile_source,
                 ATTR_PROFILE_ERROR: profile_error or ("missing_rate_data" if not rates else None),
-                ATTR_LATEST_START: None,
-                ATTR_LATEST_FINISH: None,
                 ATTR_RATE_SOURCE: None,
             }
 
         total_duration = profile_duration(profile_segments)
 
-        latest_start_utc = None
-        latest_finish_utc = None
-
         starts = candidate_starts(
             rates,
             now_utc,
-            latest_start_utc,
+            None,
             fixed_interval,
             start_step_minutes,
         )
@@ -176,7 +182,7 @@ class EnergyCostForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     threshold = cost_min
                 else:
                     threshold = cost_min + (
-                        (cost_max - cost_min) * max_cost_percentile / 100.0
+                        (cost_max - cost_min) * target_percentile / 100.0
                     )
                 for item in costs:
                     if item["cost"] <= threshold + 1e-9:
@@ -234,8 +240,6 @@ class EnergyCostForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ATTR_PROFILE_INPUT: profile_input,
                 ATTR_PROFILE_SOURCE: profile_source,
                 ATTR_PROFILE_ERROR: profile_error,
-                ATTR_LATEST_START: latest_start_utc.isoformat() if latest_start_utc else None,
-                ATTR_LATEST_FINISH: latest_finish_utc.isoformat() if latest_finish_utc else None,
                 ATTR_RATE_SOURCE: rate_source,
             }
 
@@ -267,7 +271,5 @@ class EnergyCostForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ATTR_PROFILE_INPUT: profile_input,
             ATTR_PROFILE_SOURCE: profile_source,
             ATTR_PROFILE_ERROR: profile_error,
-            ATTR_LATEST_START: latest_start_utc.isoformat() if latest_start_utc else None,
-            ATTR_LATEST_FINISH: latest_finish_utc.isoformat() if latest_finish_utc else None,
             ATTR_RATE_SOURCE: rate_source,
         }
